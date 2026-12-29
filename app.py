@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from html import escape
 from pathlib import Path
 import duckdb
 import pandas as pd
@@ -20,47 +21,27 @@ st.set_page_config(
 st.html(
     """
     <style>
-      html, body, [class*="css"] {
-        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", sans-serif;
-        letter-spacing: -0.01em;
-      }
-      .block-container {
-        padding-top: 2.25rem;
-        padding-bottom: 3rem;
-        max-width: 960px;
-      }
+      @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap');
+      .stApp, .stApp h1, .stApp h2, .stApp h3, .stApp p, .stApp label,
+      .stApp button, .stApp input { font-family: 'DM Sans', system-ui, sans-serif; }
+      [data-testid="stHeader"] { background: transparent; }
+      .block-container { max-width: 1200px; padding-top: 4rem; padding-bottom: 3rem; }
+      .radar-title { font-size: clamp(2.4rem, 6vw, 3.8rem); font-weight: 700;
+                     letter-spacing: -0.035em; line-height: 1.05; margin: 0; padding: 0; }
+      .radar-subtitle { color: #a3a3a3; font-size: 1.05rem; margin: .5rem 0 0; }
       .st-key-kpi_row div[data-testid="stMetric"] {
-        background: #1C1C1E;
-        border: 1px solid rgba(255, 255, 255, 0.08);
-        border-radius: 16px;
-        padding: 16px 18px;
-      }
-      .radar-kicker {
-        color: #8E8E93;
-        font-size: 0.8rem;
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
-        margin-bottom: 0.35rem;
-      }
-      .radar-title {
-        color: #F5F5F7;
-        font-size: 2rem;
-        font-weight: 600;
-        letter-spacing: -0.03em;
-        margin: 0 0 0.25rem 0;
-        line-height: 1.15;
-      }
-      .radar-subtitle {
-        color: #A1A1A6;
-        font-size: 0.95rem;
-        margin: 0;
-      }
-      .niche-score {
-        color: #0A84FF;
-        font-size: 1.25rem;
-        font-weight: 600;
-        text-align: right;
-      }
+        background: #1c1c1c; border: 1px solid #2a2a2a;
+        border-radius: 16px; padding: 16px 18px; }
+      .nv-row { display: flex; gap: 16px; overflow-x: auto; padding: 4px 2px 18px;
+                scroll-snap-type: x mandatory; }
+      a.nv-card { flex: 0 0 270px; min-height: 250px; scroll-snap-align: start;
+        display: flex; flex-direction: column; gap: 10px; padding: 18px;
+        border-radius: 16px; border: 1px solid #2a2a2a; background: #1c1c1c;
+        color: #f5f5f5 !important; text-decoration: none !important; }
+      a.nv-card:hover, a.nv-card:focus-visible { border-color: #f5f5f5; }
+      .nv-score { font-size: 2.4rem; font-weight: 700; line-height: 1; }
+      .nv-title { font-weight: 700; font-size: 1.1rem; line-height: 1.3; margin-top: auto; }
+      .nv-example, .nv-meta { color: #a3a3a3; font-size: .85rem; line-height: 1.4; }
     </style>
     """
 )
@@ -82,14 +63,29 @@ def load_gold_tables() -> tuple[pd.DataFrame, pd.DataFrame]:
     return topics_df, posts_df
 
 
+def niche_row(topics: pd.DataFrame) -> None:
+    cards = []
+    for _, t in topics.iterrows():
+        url = str(t["top_example_url"])
+        url = url if url.startswith(("https://", "http://")) else "#"
+        text = lambda v: escape(str(v)).replace("$", "&#36;")
+        cards.append(
+            f'<a class="nv-card" href="{escape(url)}" target="_blank" rel="noopener">'
+            f'<span class="nv-score">{t["opportunity_score"]:.1f}</span>'
+            f'<span class="nv-meta">{int(t["post_count"])} posts</span>'
+            f'<span class="nv-title">{text(t["topic_label"])}</span>'
+            f'<span class="nv-example">{text(t["top_example_title"])}</span></a>'
+        )
+    st.markdown(f'<div class="nv-row">{"".join(cards)}</div>', unsafe_allow_html=True)
+
+
 def main() -> None:
     st.html(
         """
         <div style="margin-bottom: 1.25rem;">
-          <div class="radar-kicker">Opportunity Index</div>
           <h1 class="radar-title">Pinpoint Radar</h1>
           <p class="radar-subtitle">
-            Hacker News &amp; Reddit pain points · DuckDB, BERTopic &amp; DistilRoBERTa
+            Software complaints from Hacker News and Reddit, ranked by opportunity
           </p>
         </div>
         """
@@ -148,15 +144,7 @@ def main() -> None:
             c4.metric("Avg Frustration", f"{avg_frust:.2f}")
 
         st.subheader("Top Niches")
-        for _, topic in filtered_topics.head(5).iterrows():
-            with st.container(border=True):
-                left, right = st.columns([4, 1])
-                with left:
-                    st.markdown(f"**{topic['topic_label']}**")
-                    st.caption(str(topic["top_example_title"]))
-                with right:
-                    st.html(f"<div class='niche-score'>{topic['opportunity_score']:.1f}</div>")
-                    st.caption(f"{int(topic['post_count'])} posts")
+        niche_row(filtered_topics.head(8))
 
     elif active_tab == "Leaderboard":
         st.subheader("Ranked Software Opportunities")

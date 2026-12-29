@@ -1,14 +1,65 @@
-# Software Pain-Point & Bloatware Sentiment Radar
+# Pinpoint Radar
 
-An end-to-end automated NLP and data engineering pipeline that discovers underserved software niches from **Hacker News** and **Reddit**, scores user frustration, and serves a live interactive leaderboard.
+Find underserved software niches in what people complain about.
 
-## Architecture (Medallion Pattern)
-1. **Bronze (`ingest.py`):** Idempotent ingestion (`ON CONFLICT DO NOTHING` + `RETURNING`) from the Hacker News Algolia API and Arctic Shift Reddit archive into **DuckDB** (`445` raw posts).
-2. **Silver (`clean_silver.py` & `train_filter.py`):** HTML/stub removal, **MinHash + LSH** near-duplicate filtering (`Jaccard >= 0.80`), and a 5-fold cross-validated **TF-IDF + Logistic Regression** classifier trained on 100 human-labeled examples (`385` unique Silver posts -> `212` actionable complaints).
-3. **Gold (`cluster_gold.py`):** Semantic embeddings (`all-MiniLM-L6-v2`), **UMAP + HDBSCAN (`leaf` selection)** clustering into `13` software niches (`16.5%` outlier isolation), and cluster-level frustration scoring via `j-hartmann/emotion-english-distilroberta-base` (aggregated at the cluster level to mitigate its documented 66% single-post evaluation accuracy ceiling).
-4. **Serving & Automation (`app.py` & GitHub Actions):** Decoupled **Streamlit** dashboard reading pre-aggregated **Parquet** artifacts via in-memory DuckDB (`<200 MB` RAM footprint, well below Community Cloud 690 MB floor), refreshed weekly via GitHub Actions.
+Pinpoint Radar collects frustrated posts from Hacker News and Reddit, groups them into niches, ranks each one, and links back to the original threads.
 
-## Quickstart
-- Create a virtual environment and run `pip install -r requirements-ml.txt`
-- Run `python ingest.py && python clean_silver.py && python train_filter.py && python cluster_gold.py`
-- Launch the dashboard with `streamlit run app.py --server.headless=true`
+**[Open the live dashboard](https://pinpoint-radar-brpvwj8voqwwnmdcs6fci5.streamlit.app/)**
+
+## What you can do
+
+- **Overview:** see headline numbers and the top niches.
+- **Leaderboard:** compare every niche side by side.
+- **Evidence:** read the posts behind a niche.
+
+## How it works
+
+| Stage | Script | What happens |
+| --- | --- | --- |
+| Bronze | `ingest.py` | Searches Hacker News (Algolia API) and r/selfhosted, r/software, r/macapps and r/Productivity (Arctic Shift archive) for phrases such as "too bloated" or "alternative to" |
+| Silver | `clean_silver.py` | Cleans text, drops deleted or very short posts, and removes near-duplicates with MinHash LSH |
+| Filter | `train_filter.py` | Trains TF-IDF + logistic regression on hand-labeled posts to separate real complaints from noise |
+| Gold | `cluster_gold.py` | Clusters complaints with BERTopic (`all-MiniLM-L6-v2`, UMAP, HDBSCAN), scores emotion, and ranks the niches |
+| Dashboard | `app.py` | Reads the Gold Parquet files with DuckDB in Streamlit |
+
+## Opportunity score
+
+Each niche's score adds up:
+
+- `25 × ln(1 + post count)`
+- `10 × ln(1 + average upvotes + 0.5 × total comments)`
+- `20 × share of posts from the last 30 days`
+- `25 × mean frustration` (anger + disgust + half of sadness, capped at 1)
+
+It is a way to sort ideas, not proof of demand. Read the threads and talk to users before building.
+
+## Run it
+
+The repo includes Gold data, so you can start the dashboard right away (Python 3.11):
+
+```bash
+python -m venv .venv
+source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+streamlit run app.py
+```
+
+To rebuild the data:
+
+```bash
+pip install -r requirements-ml.txt
+python ingest.py
+python clean_silver.py
+python train_filter.py
+python cluster_gold.py
+```
+
+The first run downloads the two language models.
+
+## Weekly refresh
+
+GitHub Actions runs the pipeline every Sunday at 00:00 UTC, or on demand, and commits the new Parquet files. The raw DuckDB database is not committed, so each scheduled run starts from a fresh fetch.
+
+## Labeling
+
+`data/label_sample.csv` holds the training labels: `1` for a real software pain point, `0` for noise. Add more rows to improve the filter.
